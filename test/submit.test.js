@@ -686,6 +686,96 @@ describe('submit action', () => {
       expect(result.error.body.error).toBe('Duplicate registration');
     });
 
+    test('logs the raw response body when EBS reports a failure', async () => {
+      const ctx = makeRegistrationCtx();
+      mockMakeContext.mockResolvedValue(ctx);
+      const raw = '<RegistrationResponse Succeeded="false" Outcome="ValidationError" Id="reg-err"><Details Key="ERR-002" Message="Serial number is invalid"/></RegistrationResponse>';
+      mockCreateProductRegistration.mockResolvedValue({
+        status: 200,
+        raw,
+        body: {
+          RegistrationResponse: {
+            '@_Succeeded': 'false',
+            '@_Outcome': 'ValidationError',
+            '@_Id': 'reg-err',
+            'Details': { '@_Key': 'ERR-002', '@_Message': 'Serial number is invalid' },
+          },
+        },
+      });
+
+      const result = await main({});
+      expect(result.error.statusCode).toBe(400);
+      const [msg] = ctx.log.error.mock.calls[0];
+      expect(msg).toContain('succeeded=false');
+      expect(msg).toContain('outcome=ValidationError');
+      expect(msg).toContain('id=reg-err');
+      expect(msg).toContain(`body=${raw}`);
+    });
+
+    test('fails with 502 when Succeeded is "true" but Outcome is not "Success"', async () => {
+      const ctx = makeRegistrationCtx();
+      mockMakeContext.mockResolvedValue(ctx);
+      const body = {
+        RegistrationResponse: {
+          '@_Succeeded': 'true',
+          '@_Outcome': 'Warning',
+          '@_Id': 'reg-warn',
+        },
+      };
+      mockCreateProductRegistration.mockResolvedValue({ status: 200, body });
+
+      const result = await main({});
+      expect(result.error.statusCode).toBe(502);
+      expect(result.error.headers['x-error']).toBe('unexpected registration outcome');
+      expect(ctx.log.error).toHaveBeenCalledTimes(1);
+      const [msg] = ctx.log.error.mock.calls[0];
+      expect(msg).toContain('succeeded=true');
+      expect(msg).toContain('outcome=Warning');
+      // falls back to the parsed body when the raw XML is not available
+      expect(msg).toContain(`body=${JSON.stringify(body)}`);
+    });
+
+    test('fails with 502 when Succeeded is "true" but Outcome is missing', async () => {
+      mockMakeContext.mockResolvedValue(makeRegistrationCtx());
+      mockCreateProductRegistration.mockResolvedValue({
+        status: 200,
+        body: { RegistrationResponse: { '@_Succeeded': 'true' } },
+      });
+
+      const result = await main({});
+      expect(result.error.statusCode).toBe(502);
+    });
+
+    test('returns the EBS message when Succeeded is "true" with a non-Success Outcome and details', async () => {
+      mockMakeContext.mockResolvedValue(makeRegistrationCtx());
+      mockCreateProductRegistration.mockResolvedValue({
+        status: 200,
+        body: {
+          RegistrationResponse: {
+            '@_Succeeded': 'true',
+            '@_Outcome': 'ValidationError',
+            'Details': { '@_Key': 'ERR-003', '@_Message': 'Purchase date cannot be future date' },
+          },
+        },
+      });
+
+      const result = await main({});
+      expect(result.error.statusCode).toBe(400);
+      expect(result.error.headers['x-error']).toBe('Purchase date cannot be future date');
+    });
+
+    test('logs the outcome and id on success', async () => {
+      const ctx = makeRegistrationCtx();
+      mockMakeContext.mockResolvedValue(ctx);
+      mockCreateProductRegistration.mockResolvedValue({ status: 200, body: successBody });
+
+      await main({});
+      expect(ctx.log.error).not.toHaveBeenCalled();
+      expect(ctx.log.info).toHaveBeenCalledWith(
+        'created product registration for formId=us/product-registration: outcome=Success id=reg-abc123',
+      );
+    });
+
     test('uses stage EBS settings when referer is not production', async () => {
       const ctx = makeRegistrationCtx();
       ctx.info.headers.referer = 'https://staging.vitamix.com';
