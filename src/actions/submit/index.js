@@ -174,9 +174,18 @@ async function handleProductRegistration(ctx, formId, data) {
     newsletterPromise,
   ]);
   const response = resp.body?.RegistrationResponse;
-  if (response?.['@_Succeeded'] !== 'true') {
-    log.error(`failed to create product registration for formId=${formId}: ${response?.Details?.['@_Message'] ?? 'unknown error'}`, resp.body);
-    const message = response?.Details?.['@_Message'] ?? 'unknown error';
+  const succeeded = response?.['@_Succeeded'] === 'true';
+  const outcome = response?.['@_Outcome'];
+  if (!succeeded || outcome !== 'Success') {
+    const detailMessage = response?.Details?.['@_Message'];
+    // the full response body shows what EBS rejected, including when it reports
+    // Succeeded="true" with an Outcome other than "Success"
+    const rawBody = resp.raw ?? JSON.stringify(resp.body);
+    log.error(`failed to create product registration for formId=${formId}: succeeded=${response?.['@_Succeeded']} outcome=${outcome} message=${detailMessage ?? 'none'} id=${response?.['@_Id']} body=${rawBody}`);
+    if (succeeded && !detailMessage) {
+      return errorResponse(502, 'unexpected registration outcome', { error: 'unexpected registration outcome' });
+    }
+    const message = detailMessage ?? 'unknown error';
     const status = /no results found/i.test(message) ? 404 : 400;
     const details = response?.Details ? transformSoapKeys(response?.Details) : null;
     if (Array.isArray(details)) {
@@ -186,6 +195,7 @@ async function handleProductRegistration(ctx, formId, data) {
     }
     return errorResponse(status, message, { error: message, details });
   }
+  log.info(`created product registration for formId=${formId}: outcome=${outcome} id=${response?.['@_Id']}`);
   return {
     body: transformSoapKeys(resp.body),
     statusCode: resp.status,
