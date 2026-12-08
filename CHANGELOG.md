@@ -1,3 +1,10 @@
+## [1.21.1](https://github.com/aemsites/vitamix-forms/compare/v1.21.0...v1.21.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **submit:** require Outcome=Success for product registrations and log failed responses ([869efac](https://github.com/aemsites/vitamix-forms/commit/869efac4f1f6690bbee0b223b5a37d26a173afad))
+
 # [1.21.0](https://github.com/aemsites/vitamix-forms/compare/v1.20.2...v1.21.0) (2026-11-27)
 
 
