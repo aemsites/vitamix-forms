@@ -8,6 +8,11 @@ const PATHS = {
   createRegistration: '/VITOTCProdRegistration',
 };
 
+/**
+ * FormCode EBS expects on every product registration
+ */
+const REGISTRATION_FORM_CODE = 'GoodData';
+
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
@@ -125,8 +130,6 @@ export async function validateSerialNumber(ctx, serialNumber, { baseUrl, apiKey 
 
 /**
  * @typedef {object} RegistrationData
- * @property {string} formCode
- * @property {string} formId
  * @property {string} purchasedFrom - eg. Amazon
  * @property {string} purchasedOn - ISO date string (e.g. "2026-02-22T00:00:00")
  * @property {string} [prefix]
@@ -167,7 +170,7 @@ export async function createProductRegistration(ctx, data, { baseUrl, apiKey }) 
     '  <soapenv:Header/>',
     '  <soapenv:Body>',
     `    <prod:CreateRegistration Id="${requestId}">`,
-    `      <prod:Registration FormCode="${e(data.formCode || data.formId)}" PurchaseLocation="${e(data.purchasedFrom)}" PurchaseDate="${e(data.purchasedOn)}">`,
+    `      <prod:Registration FormCode="${REGISTRATION_FORM_CODE}" PurchaseLocation="${e(data.purchasedFrom)}" PurchaseDate="${e(data.purchasedOn)}">`,
     `        <prod:Person Prefix="${e(data.prefix ?? '')}" Suffix="${e(data.suffix ?? '')}">`,
     '          <ent:BillTo>',
     `            <ent:Address1>${e(data.address)}</ent:Address1>`,
