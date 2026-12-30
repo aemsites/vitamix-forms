@@ -4,6 +4,11 @@ import makeContext from '../../context.js';
 import { createProductRegistration, queryOrder } from '../../ebs.js';
 import { proxyFetch } from '../../proxy.js';
 import { deriveOrderStatus } from '../../order-status.js';
+import {
+  resolveForm, validateFields, validateContactFields, sanitizePageUrl,
+} from '../../forms.js';
+
+/** @typedef {import('../../forms.js').ResolvedForm} ResolvedForm */
 
 const MAX_PAYLOAD_SIZE = 16_000; // 16KB
 
@@ -19,42 +24,61 @@ const FORM_ID_PATTERN = /^[a-zA-Z0-9]+[/a-zA-Z0-9_-]*[a-zA-Z0-9]+$/;
 const PROD_ORIGIN = 'www.vitamix.com';
 
 /**
+ * 400 response in the shape the storefront reads (`details[].message`, then `error`).
+ * Messages name a field, never a submitted value.
+ * @param {string} message
+ * @returns {RuntimeResponse}
+ */
+function badRequest(message) {
+  return errorResponse(400, message, { error: message, details: [{ message }] });
+}
+
+/**
+ * Check the envelope: formId, known form, size and characters.
  * @param {Record<string, unknown>} data
- * @returns {string|undefined} error message if invalid
+ * @returns {{ error: string, form?: undefined } | { error?: undefined, form: ResolvedForm }}
  */
 function validatePayload(data) {
   if (!data || typeof data !== 'object') {
-    return 'invalid payload';
+    return { error: 'invalid payload' };
   }
 
   if (!data.formId || typeof data.formId !== 'string') {
-    return 'missing or invalid formId';
+    return { error: 'missing or invalid formId' };
   }
 
   // check that formId looks valid
-  // these are further validated in the processor action
-  if (!FORM_ID_PATTERN.test(data.formId)) {
-    return 'invalid formId';
+  if (!FORM_ID_PATTERN.test(data.formId.trim())) {
+    return { error: 'invalid formId' };
+  }
+
+  // only forms the storefront has
+  const form = resolveForm(data.formId);
+  if (!form) {
+    return { error: 'unknown form' };
   }
 
   // reject form data that seems sus
   // too large
   const payloadStr = JSON.stringify(data);
   if (payloadStr.length > MAX_PAYLOAD_SIZE) {
-    return 'payload too large';
+    return { error: 'payload too large' };
   }
 
   // contains HTML
   if (payloadStr.includes('<')) {
-    return 'payload contains invalid characters';
+    return { error: 'payload contains invalid characters' };
   }
 
-  // nested properties in data
-  Object.values(data.data ?? data ?? {}).forEach((val) => {
-    if (typeof val === 'object' && val !== null) {
-      return 'payload contains nested data';
-    }
-  });
+  return { form };
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**
@@ -434,15 +458,34 @@ export async function main(params) {
       return errorResponse(415, 'invalid content-type');
     }
 
-    const error = validatePayload(ctx.data);
+    const { error, form } = validatePayload(ctx.data);
     if (error) {
-      return errorResponse(400, error);
+      log.info(`rejected submission: ${error}`);
+      return badRequest(error);
+    }
+
+    // get submission data, it may be in the data object or the root of the payload
+    // @ts-ignore
+    data = ctx.data.data;
+    if (!isPlainObject(data)) {
+      data = ctx.data;
+      delete data.formId;
+    }
+
+    const fieldError = validateFields(data)
+      ?? (form.config.type === 'contact' ? validateContactFields(form, data) : undefined);
+    if (fieldError) {
+      log.info(`rejected submission for formId=${form.formId}: ${fieldError}`);
+      return badRequest(fieldError);
+    }
+
+    if (sanitizePageUrl(data)) {
+      log.info(`cleared pageUrl for formId=${form.formId}: not a page on a known site`);
     }
 
     const isProdReferer = ctx.info.headers['referer']?.includes(PROD_ORIGIN) || false;
 
-    // @ts-ignore
-    formId = ctx.data.formId;
+    formId = form.formId;
 
     // if the origin of the submission isn't the production origin
     // add the `stage` prefix to the formId (if not present)
@@ -451,21 +494,13 @@ export async function main(params) {
       formId = `stage/${formId}`;
     }
 
-    // get submission data, it may be in the data object or the root of the payload
-    // @ts-ignore
-    data = ctx.data.data;
-    if (typeof data !== 'object') {
-      data = ctx.data;
-      delete data.formId;
-    }
-
     /** @type {RuntimeResponse} */
     let response;
-    if (formId.endsWith('/product-registration')) {
+    if (form.config.type === 'product-registration') {
       response = await handleProductRegistration(ctx, formId, data);
-    } else if (formId.endsWith('/order-status')) {
+    } else if (form.config.type === 'order-status') {
       response = await handleOrderStatus(ctx, formId, data);
-    } else if (formId.endsWith('/newsletter')) {
+    } else if (form.config.type === 'newsletter') {
       response = await handleNewsletter(ctx, formId, data);
     } else {
       // add timestamp and IP - these can't be set by the payload

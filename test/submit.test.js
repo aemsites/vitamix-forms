@@ -1,3 +1,4 @@
+/* eslint jest/expect-expect: ["warn", { "assertFunctionNames": ["expect", "expectRejected"] }] */
 import { jest, describe, test, expect, beforeEach } from '@jest/globals';
 
 const mockPublishEvent = jest.fn();
@@ -29,7 +30,7 @@ function makeCtx(overrides = {}) {
   return {
     env: { ORG: 'test-org', SITE: 'test-site', SHEET: '', EMAIL_TOKEN: '', EMAIL_RECIPIENT: '' },
     log: { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
-    data: { formId: 'contact-us', data: { name: 'John', email: 'john@test.com' } },
+    data: { formId: 'us/en_us/contact-us', data: { firstName: 'John', lastName: 'Doe', email: 'john@example.com' } },
     info: {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': '1.2.3.4', referer: 'https://www.vitamix.com' },
@@ -89,7 +90,7 @@ describe('submit action', () => {
 
     test('accepts flat payload (no nested data object)', async () => {
       mockMakeContext.mockResolvedValue(makeCtx({
-        data: { formId: 'test-form', name: 'Alice', email: 'alice@test.com' },
+        data: { formId: 'us/en_us/contact-us', firstName: 'Alice', lastName: 'Doe', email: 'alice@example.com' },
       }));
       const result = await main({});
       expect(result.statusCode).toBe(201);
@@ -97,7 +98,7 @@ describe('submit action', () => {
 
     test('accepts flat payload where data field is a non-object', async () => {
       mockMakeContext.mockResolvedValue(makeCtx({
-        data: { formId: 'test-form', data: 'string', name: 'Bob' },
+        data: { formId: 'us/en_us/contact-us', data: 'string', firstName: 'Bob', lastName: 'Doe', email: 'bob@example.com' },
       }));
       const result = await main({});
       expect(result.statusCode).toBe(201);
@@ -118,12 +119,13 @@ describe('submit action', () => {
     });
 
     test.each([
-      'contact-us',
-      'org/form-name',
-      'ab',
-      'form_name/sub',
+      'us/en_us/contact-us',
+      'stage/us/en_us/contact-us',
+      'ca/fr_ca/media-contact',
     ])('accepts valid formId: %s', async (formId) => {
-      mockMakeContext.mockResolvedValue(makeCtx({ data: { formId, data: { name: 'test' } } }));
+      mockMakeContext.mockResolvedValue(makeCtx({
+        data: { formId, data: { firstName: 'Jo', lastName: 'Doe', email: 'jo@example.com' } },
+      }));
       const result = await main({});
       expect(result.statusCode).toBe(201);
     });
@@ -131,7 +133,7 @@ describe('submit action', () => {
     test('rejects oversized payloads', async () => {
       const largeData = {};
       for (let i = 0; i < 1000; i++) largeData[`field${i}`] = 'x'.repeat(20);
-      mockMakeContext.mockResolvedValue(makeCtx({ data: { formId: 'test-form', data: largeData } }));
+      mockMakeContext.mockResolvedValue(makeCtx({ data: { formId: 'us/en_us/contact-us', data: largeData } }));
 
       const result = await main({});
       expect(result.error.statusCode).toBe(400);
@@ -140,7 +142,7 @@ describe('submit action', () => {
 
     test('rejects payloads containing HTML angle brackets', async () => {
       mockMakeContext.mockResolvedValue(makeCtx({
-        data: { formId: 'test-form', data: { msg: '<script>alert(1)</script>' } },
+        data: { formId: 'us/en_us/contact-us', data: { firstName: 'Jo', lastName: 'Doe', email: 'jo@example.com', msg: '<script>alert(1)</script>' } },
       }));
 
       const result = await main({});
@@ -160,10 +162,10 @@ describe('submit action', () => {
         expect.anything(),
         'form.submitted',
         expect.objectContaining({
-          formId: 'contact-us',
+          formId: 'us/en_us/contact-us',
           data: expect.objectContaining({
-            name: 'John',
-            email: 'john@test.com',
+            firstName: 'John',
+            email: 'john@example.com',
           }),
         }),
       );
@@ -171,14 +173,14 @@ describe('submit action', () => {
 
     test('publishes flat payload properties as form data (formId stripped)', async () => {
       mockMakeContext.mockResolvedValue(makeCtx({
-        data: { formId: 'test-form', name: 'Alice', email: 'alice@test.com' },
+        data: { formId: 'us/en_us/contact-us', firstName: 'Alice', lastName: 'Doe', email: 'alice@example.com' },
       }));
       await main({});
 
       const eventData = mockPublishEvent.mock.calls[0][2];
-      expect(eventData.formId).toBe('test-form');
-      expect(eventData.data.name).toBe('Alice');
-      expect(eventData.data.email).toBe('alice@test.com');
+      expect(eventData.formId).toBe('us/en_us/contact-us');
+      expect(eventData.data.firstName).toBe('Alice');
+      expect(eventData.data.email).toBe('alice@example.com');
       expect(eventData.data).not.toHaveProperty('formId');
     });
 
@@ -222,7 +224,7 @@ describe('submit action', () => {
       await main({});
 
       const eventData = mockPublishEvent.mock.calls[0][2];
-      expect(eventData.formId).toBe('stage/contact-us');
+      expect(eventData.formId).toBe('stage/us/en_us/contact-us');
     });
 
     test('prefixes formId with stage/ when referer is absent', async () => {
@@ -232,12 +234,12 @@ describe('submit action', () => {
       await main({});
 
       const eventData = mockPublishEvent.mock.calls[0][2];
-      expect(eventData.formId).toBe('stage/contact-us');
+      expect(eventData.formId).toBe('stage/us/en_us/contact-us');
     });
 
     test('overrides client-supplied IP and timestamp', async () => {
       mockMakeContext.mockResolvedValue(makeCtx({
-        data: { formId: 'test-form', data: { name: 'John', IP: 'spoofed', timestamp: 'spoofed' } },
+        data: { formId: 'us/en_us/contact-us', data: { firstName: 'John', lastName: 'Doe', email: 'john@example.com', IP: 'spoofed', timestamp: 'spoofed' } },
       }));
       await main({});
 
@@ -252,7 +254,7 @@ describe('submit action', () => {
   describe('order-status', () => {
     function makeOrderCtx(orderNumber = 'om2101481269') {
       return makeCtx({
-        data: { formId: 'vitamix/order-status', data: { orderNumber } },
+        data: { formId: 'us/en_us/order-status', data: { orderNumber } },
         env: {
           ORG: 'test-org', SITE: 'test-site',
           EBS_BASE_URL: 'https://ebs.example.com',
@@ -288,7 +290,7 @@ describe('submit action', () => {
 
     test('returns 400 for missing orderNumber', async () => {
       mockMakeContext.mockResolvedValue(makeCtx({
-        data: { formId: 'vitamix/order-status', data: {} },
+        data: { formId: 'us/en_us/order-status', data: {} },
       }));
       const result = await main({});
       expect(result.error.statusCode).toBe(400);
@@ -572,7 +574,7 @@ describe('submit action', () => {
 
     function makeRegistrationCtx(dataOverride = {}) {
       return makeCtx({
-        data: { formId: 'us/product-registration', data: { ...validData, ...dataOverride } },
+        data: { formId: 'us/en_us/product-registration', data: { ...validData, ...dataOverride } },
         env: {
           ORG: 'test-org', SITE: 'test-site',
           EBS_BASE_URL: 'https://ebs.example.com',
@@ -622,14 +624,15 @@ describe('submit action', () => {
       },
     );
 
-    test('returns 400 for invalid country in formId', async () => {
+    test('returns 400 for an unknown locale in formId', async () => {
       mockMakeContext.mockResolvedValue(makeCtx({
-        data: { formId: 'invalid/product-registration', data: validData },
+        data: { formId: 'invalid/en_us/product-registration', data: validData },
         env: { ORG: 'test-org', SITE: 'test-site', EBS_BASE_URL: 'https://ebs.example.com', EBS_API_KEY: 'key' },
       }));
       const result = await main({});
       expect(result.error.statusCode).toBe(400);
-      expect(result.error.headers['x-error']).toBe('invalid country');
+      expect(result.error.headers['x-error']).toBe('unknown form');
+      expect(mockCreateProductRegistration).not.toHaveBeenCalled();
     });
 
     test('returns 400 for invalid purchasedOn date', async () => {
@@ -772,7 +775,7 @@ describe('submit action', () => {
       await main({});
       expect(ctx.log.error).not.toHaveBeenCalled();
       expect(ctx.log.info).toHaveBeenCalledWith(
-        'created product registration for formId=us/product-registration: outcome=Success id=reg-abc123',
+        'created product registration for formId=us/en_us/product-registration: outcome=Success id=reg-abc123',
       );
     });
 
@@ -982,7 +985,7 @@ describe('submit action', () => {
   describe('newsletter', () => {
     function makeNewsletterCtx(dataOverride = {}) {
       return makeCtx({
-        data: { formId: 'us/newsletter', data: { email: 'test@example.com', emailOptIn: true, ...dataOverride } },
+        data: { formId: 'us/en_us/newsletter', data: { email: 'test@example.com', emailOptIn: true, ...dataOverride } },
         env: {
           ORG: 'test-org', SITE: 'test-site',
           EBS_JSON_BASE_URL: 'https://newsletter.example.com/prod',
@@ -1201,7 +1204,7 @@ describe('submit action', () => {
 
       expect(result.statusCode).toBe(201);
       expect(result.headers['content-type']).toBe('application/json');
-      expect(result.body.formId).toBe('contact-us');
+      expect(result.body.formId).toBe('us/en_us/contact-us');
     });
 
     test('returns 500 on unexpected error', async () => {
@@ -1233,7 +1236,7 @@ describe('submit action', () => {
 
     test('logs request/response pair for a stage submission (non-prod referer)', async () => {
       const ctx = makeCtx({
-        data: { formId: 'contact-us', data: { name: 'John', email: 'john@test.com' } },
+        data: { formId: 'us/en_us/contact-us', data: { firstName: 'John', lastName: 'Doe', email: 'john@example.com' } },
         info: { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '1.2.3.4', referer: 'https://main--vitamix--aemsites.aem.page/' }, path: '/submit' },
       });
       mockMakeContext.mockResolvedValue(ctx);
@@ -1243,9 +1246,9 @@ describe('submit action', () => {
 
       const logged = getLoggedSubmission(ctx);
       expect(logged).not.toBeNull();
-      expect(logged.formId).toBe('stage/contact-us');
-      expect(logged.request).toMatchObject({ name: 'John', email: 'john@test.com' });
-      expect(logged.response).toEqual({ statusCode: 201, body: { formId: 'stage/contact-us' } });
+      expect(logged.formId).toBe('stage/us/en_us/contact-us');
+      expect(logged.request).toMatchObject({ firstName: 'John', email: 'john@example.com' });
+      expect(logged.response).toEqual({ statusCode: 201, body: { formId: 'stage/us/en_us/contact-us' } });
     });
 
     test('does NOT log for a production submission', async () => {
@@ -1263,7 +1266,7 @@ describe('submit action', () => {
 
       const ctx = makeCtx({
         data: {
-          formId: 'us/product-registration',
+          formId: 'us/en_us/product-registration',
           data: {
             acceptTerms: 'yes', address: '1 Main', city: 'Cleveland', postalCode: '44100', province: 'OH',
             email: 'j@test.com', firstName: 'J', lastName: 'D', phone: '5551212',
@@ -1279,8 +1282,469 @@ describe('submit action', () => {
 
       const logged = getLoggedSubmission(ctx);
       expect(logged).not.toBeNull();
-      expect(logged.formId).toBe('stage/us/product-registration');
+      expect(logged.formId).toBe('stage/us/en_us/product-registration');
       expect(logged.response.statusCode).toBe(502);
+    });
+  });
+
+  // -- form registry and field checks -------------------------------------
+
+  describe('form registry and field checks', () => {
+    const CONTACT = { firstName: 'Jo', lastName: 'Doe', email: 'jo@example.com' };
+
+    /** Context for a raw JSON body (so keys like __proto__ stay own properties). */
+    function makeJsonCtx(json) {
+      return makeCtx({
+        data: JSON.parse(json),
+        env: {
+          ORG: 'test-org', SITE: 'test-site',
+          EBS_BASE_URL: 'https://ebs.example.com', EBS_API_KEY: 'key',
+          EBS_JSON_BASE_URL: 'https://newsletter.example.com/prod', EBS_JSON_API_KEY: 'nl-key',
+        },
+      });
+    }
+
+    async function submit(payload) {
+      const ctx = makeJsonCtx(JSON.stringify(payload));
+      mockMakeContext.mockResolvedValue(ctx);
+      const result = await main({});
+      return { ctx, result };
+    }
+
+    function expectRejected(result, message) {
+      expect(result.error.statusCode).toBe(400);
+      expect(result.error.headers['x-error']).toBe(message);
+      expect(result.error.body).toEqual({ error: message, details: [{ message }] });
+      expect(mockPublishEvent).not.toHaveBeenCalled();
+      expect(mockCreateProductRegistration).not.toHaveBeenCalled();
+      expect(mockQueryOrder).not.toHaveBeenCalled();
+      expect(mockProxyFetch).not.toHaveBeenCalled();
+    }
+
+    /** Nothing the caller submitted appears in the response or the logs. */
+    function expectNoValues(ctx, result, ...values) {
+      const logged = JSON.stringify(Object.values(ctx.log).map((fn) => fn.mock.calls));
+      const response = JSON.stringify(result);
+      values.forEach((value) => {
+        expect(logged).not.toContain(value);
+        expect(response).not.toContain(value);
+      });
+    }
+
+    describe('known forms', () => {
+      test.each([
+        // no locale or language
+        'contact-us',
+        'us/contact-us',
+        'vitamix/order-status',
+        'us/product-registration',
+        'us/newsletter',
+        'org/form-name',
+        'ab',
+        'form_name/sub',
+        // unknown locale, language or form
+        'xx/en_us/contact-us',
+        'invalid/en_us/product-registration',
+        'us/en/contact-us',
+        'us/en-us/contact-us',
+        'us/eng_us/contact-us',
+        'us/en_us/test-form',
+        'us/en_us/contact',
+        'us/en_us/create-account',
+        // wrong shape
+        'us/en_us/contact-us/extra',
+        'stage/stage/us/en_us/contact-us',
+        'deadletter/us/en_us/contact-us',
+        'us/en_us/stage/contact-us',
+        // inherited object keys
+        'us/en_us/constructor',
+        'us/en_us/toString',
+        'us/en_us/hasOwnProperty',
+        'us/en_us/valueOf',
+      ])('rejects unknown form %s with no event, EBS or newsletter call', async (formId) => {
+        const { ctx, result } = await submit({
+          formId, ...CONTACT, orderNumber: 'om1', email: 'jo@example.com', emailOptIn: true,
+        });
+        expectRejected(result, 'unknown form');
+        expectNoValues(ctx, result, formId, 'jo@example.com');
+      });
+
+      test('rejects __proto__ as a form name', async () => {
+        const { result } = await submit({ formId: 'us/en_us/__proto__', ...CONTACT });
+        expectRejected(result, 'invalid formId');
+      });
+
+      test('rejects an unknown form in the nested payload shape', async () => {
+        const { result } = await submit({ formId: 'us/en_us/test-form', data: CONTACT });
+        expectRejected(result, 'unknown form');
+      });
+
+      test.each([
+        ['US/EN_US/Contact-Us', 'us/en_us/contact-us'],
+        ['  us/en_us/contact-us  ', 'us/en_us/contact-us'],
+        ['Stage/US/en_us/CONTACT-US', 'stage/us/en_us/contact-us'],
+      ])('normalizes formId %j', async (formId, expected) => {
+        const { result } = await submit({ formId, ...CONTACT });
+        expect(result.statusCode).toBe(201);
+        expect(result.body.formId).toBe(expected);
+        expect(mockPublishEvent.mock.calls[0][2].formId).toBe(expected);
+      });
+
+      test('keeps the referer-based stage prefix with a normalized formId', async () => {
+        const ctx = makeJsonCtx(JSON.stringify({ formId: 'US/en_us/contact-us', ...CONTACT }));
+        ctx.info.headers.referer = 'https://main--vitamix--aemsites.aem.page/us/en_us/contact-us';
+        mockMakeContext.mockResolvedValue(ctx);
+        const result = await main({});
+        expect(result.body.formId).toBe('stage/us/en_us/contact-us');
+      });
+
+      test.each([
+        ['us/en_us/order-status', { orderNumber: 'om1' }, mockQueryOrder],
+        ['US/EN_US/Product-Registration', {
+          acceptTerms: 'yes', serialNumber: '067881201029626223', firstName: 'Jane', lastName: 'Doe',
+          email: 'jane@example.com', phone: '2165551212', address: '1 Main St', city: 'Cleveland',
+          province: 'OH', postalCode: '44101', purchasedFrom: 'amazon', purchasedOn: '2026-01-15',
+        }, mockCreateProductRegistration],
+      ])('routes %s to its handler', async (formId, fields, handler) => {
+        mockQueryOrder.mockResolvedValue({ status: 200, body: { Response: { '@_Succeeded': 'true', Order: {} } } });
+        mockCreateProductRegistration.mockResolvedValue({
+          status: 200,
+          body: { RegistrationResponse: { '@_Succeeded': 'true', '@_Outcome': 'Success' } },
+        });
+        const { result } = await submit({ formId, ...fields });
+        expect(result.statusCode).toBe(200);
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(mockPublishEvent).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('contact-type forms', () => {
+      const FORMS = [
+        ['contact-us', 'email'],
+        ['contact-foundation', 'email'],
+        ['media-contact', 'email'],
+        ['sales-advice', 'email'],
+        ['consult-expert', 'emailAddress'],
+        ['wellness-program', 'emailAddress'],
+      ];
+
+      const fieldsFor = (emailField, overrides = {}) => ({
+        firstName: 'Jo', lastName: 'Doe', [emailField]: 'jo@example.com', ...overrides,
+      });
+
+      test.each(FORMS)('%s accepts just a name and %s', async (form, emailField) => {
+        const { result } = await submit({ formId: `us/en_us/${form}`, ...fieldsFor(emailField) });
+        expect(result.statusCode).toBe(201);
+        expect(mockPublishEvent).toHaveBeenCalledTimes(1);
+      });
+
+      test.each(FORMS)('%s accepts the other email field name', async (form, emailField) => {
+        const other = emailField === 'email' ? 'emailAddress' : 'email';
+        const { result } = await submit({ formId: `us/en_us/${form}`, ...fieldsFor(other) });
+        expect(result.statusCode).toBe(201);
+      });
+
+      test.each(FORMS)('%s works with the nested payload shape', async (form, emailField) => {
+        const { result } = await submit({ formId: `us/en_us/${form}`, data: fieldsFor(emailField) });
+        expect(result.statusCode).toBe(201);
+      });
+
+      describe.each(FORMS)('%s', (form, emailField) => {
+        const formId = `us/en_us/${form}`;
+
+        test.each([
+          ['firstName', undefined],
+          ['firstName', ''],
+          ['firstName', '   '],
+          ['firstName', '\n\t'],
+          ['firstName', 42],
+          ['firstName', true],
+          ['firstName', null],
+          ['lastName', undefined],
+          ['lastName', ''],
+          ['lastName', '  '],
+          ['lastName', null],
+        ])('rejects %s = %j', async (field, value) => {
+          const fields = fieldsFor(emailField, { [field]: value });
+          if (value === undefined) delete fields[field];
+          const { result } = await submit({ formId, ...fields });
+          expectRejected(result, `missing or invalid ${field}`);
+        });
+
+        test.each([
+          undefined,
+          '',
+          '   ',
+          'jo',
+          'a@b',
+          'a@b.',
+          '@example.com',
+          'jo@',
+          'jo doe@example.com',
+          'jo@exa mple.com',
+          'jo@@example.com',
+          12345,
+          null,
+          false,
+          `${'a'.repeat(243)}@example.com`, // 255 characters
+        ])('rejects email %j and names the field', async (value) => {
+          const fields = fieldsFor(emailField, { [emailField]: value });
+          if (value === undefined) delete fields[emailField];
+          const { ctx, result } = await submit({ formId, ...fields });
+          expectRejected(result, `missing or invalid ${emailField}`);
+          if (typeof value === 'string' && value.trim()) expectNoValues(ctx, result, value);
+        });
+
+        test.each([
+          'a@b.co',
+          'jo+forms@example.com',
+          'jo.doe+tag-1@mail.example.co.uk',
+          '  jo@example.com  ',
+          'JO@EXAMPLE.COM',
+          'zoë@exämple.com',
+          `${'a'.repeat(242)}@example.com`, // 254 characters
+        ])('accepts email %j', async (value) => {
+          const { result } = await submit({ formId, ...fieldsFor(emailField, { [emailField]: value }) });
+          expect(result.statusCode).toBe(201);
+          // kept as sent
+          expect(mockPublishEvent.mock.calls[0][2].data[emailField]).toBe(value);
+        });
+
+        test.each([
+          ['Zoë', "O'Brien-Lefèvre"],
+          ['José María', 'Núñez de Balboa'],
+          ['李', '王'],
+          ['Владимир', 'Иванов'],
+          ['محمد', 'علي'],
+          ['A', 'B'],
+        ])('accepts the name %s %s', async (firstName, lastName) => {
+          const { result } = await submit({ formId, ...fieldsFor(emailField, { firstName, lastName }) });
+          expect(result.statusCode).toBe(201);
+        });
+      });
+
+      test('accepts either email field when one is valid', async () => {
+        const { result } = await submit({
+          formId: 'us/en_us/consult-expert', firstName: 'Jo', lastName: 'Doe', email: 'jo@example.com', emailAddress: '',
+        });
+        expect(result.statusCode).toBe(201);
+      });
+
+      test('names the field that was sent when only the other one is present', async () => {
+        const { result } = await submit({
+          formId: 'us/en_us/contact-us', firstName: 'Jo', lastName: 'Doe', emailAddress: 'not-an-email',
+        });
+        expectRejected(result, 'missing or invalid emailAddress');
+      });
+
+      test('requires nothing else the storefront marks as required', async () => {
+        // consult-expert marks a dozen inputs required; only name and email are checked
+        const { result } = await submit({ formId: 'mx/es_mx/consult-expert', ...fieldsFor('emailAddress') });
+        expect(result.statusCode).toBe(201);
+      });
+
+      test('the error does not contain the submitted values', async () => {
+        const { ctx, result } = await submit({
+          formId: 'us/en_us/contact-us', firstName: 'Secretname', lastName: 'Doe', email: 'secret-value@nowhere',
+        });
+        expectRejected(result, 'missing or invalid email');
+        expectNoValues(ctx, result, 'secret-value', 'Secretname', 'nowhere');
+      });
+    });
+
+    describe('all forms', () => {
+      const withFields = (count, extra = {}) => {
+        const fields = { ...CONTACT, ...extra };
+        for (let i = Object.keys(fields).length; i < count; i += 1) fields[`field${i}`] = 'x';
+        return fields;
+      };
+
+      test.each([
+        ['flat', (fields) => ({ formId: 'us/en_us/contact-us', ...fields })],
+        ['nested', (fields) => ({ formId: 'us/en_us/contact-us', data: fields })],
+      ])('%s shape: rejects nested objects and arrays', async (_, shape) => {
+        for (const value of [{ a: 1 }, {}, [], ['a'], [{ a: 1 }]]) {
+          jest.clearAllMocks();
+          const { result } = await submit(shape({ ...CONTACT, comments: value }));
+          expectRejected(result, 'payload contains nested data');
+        }
+      });
+
+      test.each([
+        ['newsletter', { email: 'jo@example.com', emailOptIn: true }],
+        ['order-status', { orderNumber: 'om1' }],
+        ['product-registration', { acceptTerms: 'yes' }],
+      ])('%s: rejects nested data before any call', async (form, fields) => {
+        const { result } = await submit({ formId: `us/en_us/${form}`, ...fields, extra: { a: 1 } });
+        expectRejected(result, 'payload contains nested data');
+      });
+
+      test('rejects an array as the nested data object', async () => {
+        const { result } = await submit({ formId: 'us/en_us/contact-us', data: [CONTACT] });
+        expectRejected(result, 'payload contains nested data');
+      });
+
+      test('accepts strings, numbers, booleans and null', async () => {
+        const { result } = await submit({
+          formId: 'us/en_us/contact-us', ...CONTACT, count: 3, price: 1.5, optIn: true, other: false, note: null,
+        });
+        expect(result.statusCode).toBe(201);
+        expect(mockPublishEvent.mock.calls[0][2].data).toMatchObject({
+          count: 3, price: 1.5, optIn: true, other: false, note: null,
+        });
+      });
+
+      test('accepts and keeps unknown fields', async () => {
+        const { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, 'new.field-name_2': 'value' });
+        expect(result.statusCode).toBe(201);
+        expect(mockPublishEvent.mock.calls[0][2].data['new.field-name_2']).toBe('value');
+      });
+
+      test.each([
+        ['flat', (fields) => ({ formId: 'us/en_us/contact-us', ...fields })],
+        ['nested', (fields) => ({ formId: 'us/en_us/contact-us', data: fields })],
+      ])('%s shape: accepts 60 fields, rejects 61', async (_, shape) => {
+        let { result } = await submit(shape(withFields(60)));
+        expect(result.statusCode).toBe(201);
+        jest.clearAllMocks();
+        ({ result } = await submit(shape(withFields(61))));
+        expectRejected(result, 'too many fields');
+      });
+
+      test('accepts a 64-character field name, rejects 65', async () => {
+        let { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, ['a'.repeat(64)]: 'x' });
+        expect(result.statusCode).toBe(201);
+        jest.clearAllMocks();
+        ({ result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, ['a'.repeat(65)]: 'x' }));
+        expectRejected(result, 'invalid field name');
+      });
+
+      test.each([
+        'has space',
+        'dollar$',
+        'brackets[0]',
+        'slash/name',
+        'colon:name',
+        'ümlaut',
+        '',
+      ])('rejects field name %j without echoing it', async (name) => {
+        const { ctx, result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, [name]: 'x' });
+        expectRejected(result, 'invalid field name');
+        if (name) expectNoValues(ctx, result, name);
+      });
+
+      test('accepts a 10,000-character value, rejects 10,001 and names the field', async () => {
+        let { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, additionalComments: 'x'.repeat(10_000) });
+        expect(result.statusCode).toBe(201);
+        jest.clearAllMocks();
+        ({ result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, additionalComments: 'x'.repeat(10_001) }));
+        expectRejected(result, 'additionalComments is too long');
+      });
+
+      test('keeps __proto__ and constructor as plain fields', async () => {
+        const ctx = makeJsonCtx(JSON.stringify({ formId: 'us/en_us/contact-us', ...CONTACT })
+          .replace(/}$/, ',"__proto__":"x","constructor":"y"}'));
+        mockMakeContext.mockResolvedValue(ctx);
+        const result = await main({});
+        expect(result.statusCode).toBe(201);
+        const { data } = mockPublishEvent.mock.calls[0][2];
+        expect(Object.getOwnPropertyDescriptor(data, '__proto__')?.value).toBe('x');
+        expect(Object.getOwnPropertyDescriptor(data, 'constructor')?.value).toBe('y');
+        expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
+      });
+
+      test('rejects an object under __proto__ without touching prototypes', async () => {
+        const ctx = makeJsonCtx(JSON.stringify({ formId: 'us/en_us/contact-us', ...CONTACT })
+          .replace(/}$/, ',"__proto__":{"polluted":"yes"}}'));
+        mockMakeContext.mockResolvedValue(ctx);
+        const result = await main({});
+        expectRejected(result, 'payload contains nested data');
+        expect({}.polluted).toBeUndefined();
+      });
+
+      test('rejects __proto__ as the form name in a raw body', async () => {
+        const ctx = makeJsonCtx('{"formId":"us/en_us/__proto__","firstName":"Jo","lastName":"Doe","email":"jo@example.com"}');
+        mockMakeContext.mockResolvedValue(ctx);
+        const result = await main({});
+        expectRejected(result, 'invalid formId');
+      });
+
+      test('keeps the 16 KB and HTML checks', async () => {
+        let { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, a: 'x'.repeat(8_000), b: 'x'.repeat(8_000) });
+        expectRejected(result, 'payload too large');
+        jest.clearAllMocks();
+        ({ result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, comments: 'a <b> c' }));
+        expectRejected(result, 'payload contains invalid characters');
+      });
+    });
+
+    describe('pageUrl', () => {
+      test.each([
+        'https://www.vitamix.com/us/en_us/contact-us',
+        'https://vitamix.com/us/en_us/contact-us',
+        'https://uat.vitamix.com/ca/fr_ca/contact-us?x=1#top',
+        'http://www.vitamix.com/us/en_us/',
+        'https://WWW.VITAMIX.COM/us/en_us/',
+        'https://main--vitamix--aemsites.aem.page/us/en_us/contact-us',
+        'https://main--vitamix--aemsites.aem.live/us/en_us/contact-us',
+        'https://main--vitamix--aemsites.aem.network/us/en_us/contact-us',
+        'http://localhost:3000/us/en_us/contact-us',
+        `https://www.vitamix.com/us/en_us/contact-us?q=${'x'.repeat(2_048 - 50)}`.slice(0, 2_048),
+      ])('keeps %s', async (pageUrl) => {
+        const { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, pageUrl });
+        expect(result.statusCode).toBe(201);
+        expect(mockPublishEvent.mock.calls[0][2].data.pageUrl).toBe(pageUrl);
+      });
+
+      test.each([
+        'https://evilvitamix.com/us/en_us/contact-us',
+        'https://vitamix.com.example.com/us/en_us/contact-us',
+        'https://www.vitamix.co/us/en_us/',
+        'https://aem.page/us/en_us/',
+        'https://example.aem.page.example.com/',
+        'https://example.com/?u=https://www.vitamix.com/',
+        'https://www.vitamix.com@example.com/',
+        'ftp://www.vitamix.com/',
+        'javascript:alert(1)//www.vitamix.com',
+        'data:text/plain,hi',
+        '//www.vitamix.com/us/en_us/',
+        '/us/en_us/contact-us',
+        'not a url',
+        `https://www.vitamix.com/us/en_us/contact-us?q=${'x'.repeat(2_048)}`.slice(0, 2_049),
+        12345,
+        true,
+        null,
+      ])('clears %j and accepts the submission', async (pageUrl) => {
+        const { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, pageUrl });
+        expect(result.statusCode).toBe(201);
+        expect(mockPublishEvent.mock.calls[0][2].data.pageUrl).toBe('');
+      });
+
+      test('clears it in the nested payload shape', async () => {
+        const { result } = await submit({ formId: 'us/en_us/contact-us', data: { ...CONTACT, pageUrl: 'https://example.com/' } });
+        expect(result.statusCode).toBe(201);
+        expect(mockPublishEvent.mock.calls[0][2].data.pageUrl).toBe('');
+      });
+
+      test('does not add one when absent', async () => {
+        await submit({ formId: 'us/en_us/contact-us', ...CONTACT });
+        expect(mockPublishEvent.mock.calls[0][2].data).not.toHaveProperty('pageUrl');
+      });
+
+      test('clears it for product registration too', async () => {
+        mockCreateProductRegistration.mockResolvedValue({
+          status: 200,
+          body: { RegistrationResponse: { '@_Succeeded': 'true', '@_Outcome': 'Success' } },
+        });
+        const { result } = await submit({
+          formId: 'us/en_us/product-registration', acceptTerms: 'yes', serialNumber: '067881201029626223',
+          firstName: 'Jane', lastName: 'Doe', email: 'jane@example.com', phone: '2165551212', address: '1 Main St',
+          city: 'Cleveland', province: 'OH', postalCode: '44101', purchasedFrom: 'amazon', purchasedOn: '2026-01-15',
+          pageUrl: 'https://example.com/',
+        });
+        expect(result.statusCode).toBe(200);
+        expect(mockCreateProductRegistration.mock.calls[0][1].pageUrl).toBe('');
+      });
     });
   });
 });
