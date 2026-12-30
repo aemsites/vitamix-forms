@@ -1633,12 +1633,9 @@ describe('submit action', () => {
         if (name) expectNoValues(ctx, result, name);
       });
 
-      test('accepts a 10,000-character value, rejects 10,001 and names the field', async () => {
-        let { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, additionalComments: 'x'.repeat(10_000) });
+      test('accepts a comment as long as the payload limit allows', async () => {
+        const { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, additionalComments: 'x'.repeat(15_000) });
         expect(result.statusCode).toBe(201);
-        jest.clearAllMocks();
-        ({ result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, additionalComments: 'x'.repeat(10_001) }));
-        expectRejected(result, 'additionalComments is too long');
       });
 
       test('keeps __proto__ and constructor as plain fields', async () => {

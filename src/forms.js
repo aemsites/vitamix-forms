@@ -45,7 +45,6 @@ const LANGUAGE_PATTERN = /^[a-z]{2}_[a-z]{2}$/;
 const FIELD_NAME_PATTERN = /^[\w.-]{1,64}$/;
 
 export const MAX_FIELDS = 60;
-export const MAX_VALUE_LENGTH = 10_000;
 export const MAX_EMAIL_LENGTH = 254;
 export const MAX_PAGE_URL_LENGTH = 2_048;
 
@@ -85,7 +84,8 @@ export function resolveForm(formId) {
 }
 
 /**
- * Checks that apply to every form: field count, field names, value types and lengths.
+ * Checks that apply to every form: field count, field names and value types.
+ * Value length is only limited by the payload size: long comments are legitimate.
  * Messages name the field, never its value.
  * @param {Record<string, unknown>} fields submitted fields (without formId)
  * @returns {string|undefined} error message if invalid
@@ -107,9 +107,6 @@ export function validateFields(fields) {
     }
     if (value !== null && !['string', 'number', 'boolean'].includes(typeof value)) {
       return `invalid ${name}`;
-    }
-    if (typeof value === 'string' && value.length > MAX_VALUE_LENGTH) {
-      return `${name} is too long`;
     }
   }
   return undefined;

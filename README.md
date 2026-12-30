@@ -35,7 +35,7 @@ The checks reject what can't come from a storefront form and stay lenient about 
 | all forms | known `formId` (above) | `400 unknown form` |
 | all forms | body at most 16,000 characters, no `<` | `400 payload too large` / `payload contains invalid characters` |
 | all forms | values are strings, numbers, booleans or `null` | `400 payload contains nested data` |
-| all forms | at most 60 fields; names match `[A-Za-z0-9_.-]{1,64}`; values at most 10,000 characters | `400 too many fields` / `invalid field name` / `{field} is too long` |
+| all forms | at most 60 fields; names match `[A-Za-z0-9_.-]{1,64}` | `400 too many fields` / `invalid field name` |
 | all forms | `pageUrl`, if present, is an `http(s)` URL of at most 2,048 characters on `vitamix.com` (or a subdomain), `*.aem.page`, `*.aem.live`, `*.aem.network` or `localhost` | cleared to `""`, submission accepted |
 | contact-type forms | `firstName` and `lastName` are non-blank strings | `400 missing or invalid firstName` / `lastName` |
 | contact-type forms | `email` or `emailAddress` looks like `something@domain.tld` (at most 254 characters) | `400 missing or invalid email` / `emailAddress` |
