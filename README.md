@@ -34,13 +34,18 @@ The checks reject what can't come from a storefront form and stay lenient about 
 |---|---|---|
 | all forms | known `formId` (above) | `400 unknown form` |
 | all forms | body at most 16,000 characters, no `<` | `400 payload too large` / `payload contains invalid characters` |
-| all forms | values are strings, numbers, booleans or `null` | `400 payload contains nested data` |
+| all forms | values are strings, numbers, booleans or `null` (except `pageUrl`, below) | `400 payload contains nested data` |
 | all forms | at most 60 fields; names match `[A-Za-z0-9_.-]{1,64}` | `400 too many fields` / `invalid field name` |
 | all forms | `pageUrl`, if present, is an `http(s)` URL of at most 2,048 characters on `vitamix.com` (or a subdomain), `*.aem.page`, `*.aem.live`, `*.aem.network` or `localhost` | cleared to `""`, submission accepted |
 | contact-type forms | `firstName` and `lastName` are non-blank strings | `400 missing or invalid firstName` / `lastName` |
 | contact-type forms | `email` or `emailAddress` looks like `something@domain.tld` (at most 254 characters) | `400 missing or invalid email` / `emailAddress` |
 
-Nothing else is required, even fields the storefront marks as required, and unknown fields within the limits are kept. `newsletter`, `product-registration` and `order-status` keep their own checks. Errors use the body `{ "error": "...", "details": [{ "message": "..." }] }`, which the storefront shows next to the named field; responses and logs name the field, never the submitted value.
+Nothing else is required, even fields the storefront marks as required, and unknown fields within the limits are kept. `newsletter`, `product-registration` and `order-status` keep their own checks. When one of the checks above rejects a submission, the body is `{ "error": "...", "details": [{ "message": "..." }] }`, which the storefront shows next to the named field. That response and its log line name the field, never the submitted value.
+
+This doesn't cover the rest of the action:
+
+- Submissions that pass these checks on stage are logged in full (`[stage-submission]`), including the submitted values. Production submissions aren't.
+- Errors from the `newsletter`, `product-registration` and `order-status` handlers have their own shapes. Some have only the `x-error` header and no body.
 
 ### `forms/processor`
 

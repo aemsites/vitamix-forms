@@ -472,27 +472,28 @@ export async function main(params) {
       delete data.formId;
     }
 
+    // if the origin of the submission isn't the production origin
+    // add the `stage` prefix to the formId (if not present)
+    const isProdReferer = ctx.info.headers['referer']?.includes(PROD_ORIGIN) || false;
+    const addStagePrefix = !isProdReferer && !form.formId.startsWith('stage/');
+    const routedFormId = addStagePrefix ? `stage/${form.formId}` : form.formId;
+
+    // before the field checks, so a bad pageUrl of any type is cleared, not rejected
+    if (sanitizePageUrl(data)) {
+      log.info(`cleared pageUrl for formId=${routedFormId}: not a page on a known site`);
+    }
+
     const fieldError = validateFields(data)
       ?? (form.config.type === 'contact' ? validateContactFields(form, data) : undefined);
     if (fieldError) {
-      log.info(`rejected submission for formId=${form.formId}: ${fieldError}`);
+      log.info(`rejected submission for formId=${routedFormId}: ${fieldError}`);
       return badRequest(fieldError);
     }
 
-    if (sanitizePageUrl(data)) {
-      log.info(`cleared pageUrl for formId=${form.formId}: not a page on a known site`);
+    if (addStagePrefix) {
+      log.info(`adding stage prefix to formId=${form.formId} because origin is not production: ${ctx.info.headers['referer']}`);
     }
-
-    const isProdReferer = ctx.info.headers['referer']?.includes(PROD_ORIGIN) || false;
-
-    formId = form.formId;
-
-    // if the origin of the submission isn't the production origin
-    // add the `stage` prefix to the formId (if not present)
-    if (!isProdReferer && !formId.startsWith('stage/')) {
-      log.info(`adding stage prefix to formId=${formId} because origin is not production: ${ctx.info.headers['referer']}`);
-      formId = `stage/${formId}`;
-    }
+    formId = routedFormId;
 
     /** @type {RuntimeResponse} */
     let response;

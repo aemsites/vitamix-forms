@@ -1676,11 +1676,41 @@ describe('submit action', () => {
         expectRejected(result, 'invalid formId');
       });
 
-      test('keeps the 16 KB and HTML checks', async () => {
-        let { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, a: 'x'.repeat(8_000), b: 'x'.repeat(8_000) });
-        expectRejected(result, 'payload too large');
+      test.each([
+        ['flat', (additionalComments) => ({ formId: 'us/en_us/contact-us', ...CONTACT, additionalComments })],
+        ['nested', (additionalComments) => ({ formId: 'us/en_us/contact-us', data: { ...CONTACT, additionalComments } })],
+      ])('%s: accepts a 16,000-character payload and rejects 16,001', async (_, build) => {
+        const payloadOf = (length) => {
+          const payload = build('x'.repeat(length - JSON.stringify(build('')).length));
+          expect(JSON.stringify(payload)).toHaveLength(length);
+          return payload;
+        };
+
+        let { result } = await submit(payloadOf(16_000));
+        expect(result.statusCode).toBe(201);
         jest.clearAllMocks();
-        ({ result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, comments: 'a <b> c' }));
+        ({ result } = await submit(payloadOf(16_001)));
+        expectRejected(result, 'payload too large');
+      });
+
+      test.each([
+        ['https://www.vitamix.com/us/en_us/contact-us', 'formId=us/en_us/contact-us:'],
+        ['https://preview.example.com/us/en_us/contact-us', 'formId=stage/us/en_us/contact-us:'],
+        [undefined, 'formId=stage/us/en_us/contact-us:'],
+      ])('logs where a rejected submission from %s belongs', async (referer, expected) => {
+        const ctx = makeJsonCtx(JSON.stringify({ formId: 'us/en_us/contact-us', ...CONTACT, firstName: '' }));
+        ctx.info.headers.referer = referer;
+        mockMakeContext.mockResolvedValue(ctx);
+
+        expectRejected(await main({}), 'missing or invalid firstName');
+
+        const logged = JSON.stringify(Object.values(ctx.log).map((fn) => fn.mock.calls));
+        expect(logged).toContain(expected);
+        expect(logged).not.toContain('preview.example.com');
+      });
+
+      test('keeps the HTML check', async () => {
+        const { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, comments: 'a <b> c' });
         expectRejected(result, 'payload contains invalid characters');
       });
     });
@@ -1696,7 +1726,6 @@ describe('submit action', () => {
         'https://main--vitamix--aemsites.aem.live/us/en_us/contact-us',
         'https://main--vitamix--aemsites.aem.network/us/en_us/contact-us',
         'http://localhost:3000/us/en_us/contact-us',
-        `https://www.vitamix.com/us/en_us/contact-us?q=${'x'.repeat(2_048 - 50)}`.slice(0, 2_048),
       ])('keeps %s', async (pageUrl) => {
         const { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, pageUrl });
         expect(result.statusCode).toBe(201);
@@ -1717,18 +1746,40 @@ describe('submit action', () => {
         '//www.vitamix.com/us/en_us/',
         '/us/en_us/contact-us',
         'not a url',
-        `https://www.vitamix.com/us/en_us/contact-us?q=${'x'.repeat(2_048)}`.slice(0, 2_049),
         12345,
         true,
         null,
+        { href: 'https://www.vitamix.com/' },
+        ['https://www.vitamix.com/'],
       ])('clears %j and accepts the submission', async (pageUrl) => {
         const { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, pageUrl });
         expect(result.statusCode).toBe(201);
         expect(mockPublishEvent.mock.calls[0][2].data.pageUrl).toBe('');
       });
 
-      test('clears it in the nested payload shape', async () => {
-        const { result } = await submit({ formId: 'us/en_us/contact-us', data: { ...CONTACT, pageUrl: 'https://example.com/' } });
+      test.each([
+        [2_048, 'keeps'],
+        [2_049, 'clears'],
+      ])('%i characters: %s it', async (length, outcome) => {
+        const pageUrl = 'https://www.vitamix.com/us/en_us/contact-us?q='.padEnd(length, 'x');
+        expect(pageUrl).toHaveLength(length);
+        const { result } = await submit({ formId: 'us/en_us/contact-us', ...CONTACT, pageUrl });
+        expect(result.statusCode).toBe(201);
+        expect(mockPublishEvent.mock.calls[0][2].data.pageUrl).toBe(outcome === 'keeps' ? pageUrl : '');
+      });
+
+      test('still rejects nested data in other fields', async () => {
+        const { result } = await submit({
+          formId: 'us/en_us/contact-us', ...CONTACT, pageUrl: { a: 1 }, additionalComments: { a: 1 },
+        });
+        expectRejected(result, 'payload contains nested data');
+      });
+
+      test.each([
+        'https://example.com/',
+        { href: 'https://www.vitamix.com/' },
+      ])('clears %j in the nested payload shape', async (pageUrl) => {
+        const { result } = await submit({ formId: 'us/en_us/contact-us', data: { ...CONTACT, pageUrl } });
         expect(result.statusCode).toBe(201);
         expect(mockPublishEvent.mock.calls[0][2].data.pageUrl).toBe('');
       });
