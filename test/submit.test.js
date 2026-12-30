@@ -118,6 +118,16 @@ describe('submit action', () => {
       expect(result.error.headers['x-error']).toBe('invalid formId');
     });
 
+    test('rejects a long malformed formId quickly', async () => {
+      mockMakeContext.mockResolvedValue(makeCtx({ data: { formId: `${'a'.repeat(15_000)}!` } }));
+
+      const start = performance.now();
+      const result = await main({});
+
+      expect(result.error.headers['x-error']).toBe('invalid formId');
+      expect(performance.now() - start).toBeLessThan(1000);
+    });
+
     test.each([
       'us/en_us/contact-us',
       'stage/us/en_us/contact-us',
