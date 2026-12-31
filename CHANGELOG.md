@@ -1,3 +1,17 @@
+# [1.22.0](https://github.com/aemsites/vitamix-forms/compare/v1.21.1...v1.22.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **submit:** clear any invalid pageUrl and log where a rejected submission belongs ([31e2386](https://github.com/aemsites/vitamix-forms/commit/31e23861203fdffef6da2bd1e545189a639103bb))
+* **submit:** don't limit individual values below the payload size ([980f40a](https://github.com/aemsites/vitamix-forms/commit/980f40a012f1e7a2524c114240218a409f7bfeaa))
+* **submit:** match long form ids in linear time and test with Runtime params ([d1911bc](https://github.com/aemsites/vitamix-forms/commit/d1911bcc88e4e305e57edc5aae2eda289d9fd1e3))
+
+
+### Features
+
+* **submit:** reject unknown forms and validate contact form payloads ([3e876a3](https://github.com/aemsites/vitamix-forms/commit/3e876a3caa793c03b18f49a891b1284937c11b23)), closes [#175](https://github.com/aemsites/vitamix-forms/issues/175)
+
 ## [1.21.1](https://github.com/aemsites/vitamix-forms/compare/v1.21.0...v1.21.1) (2026-12-08)
 
 
