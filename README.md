@@ -8,6 +8,45 @@ Adobe I/O Runtime actions for the Vitamix storefront. Handles form submissions (
 
 Public HTTP endpoint that receives form submissions from the storefront. Validates the payload, publishes a `form.submitted` I/O Events CloudEvent for async processing, and for certain forms (e.g. product registration) calls EBS directly.
 
+#### Forms
+
+`formId` is `{locale}/{language}/{form}`, optionally prefixed with `stage/` (case and surrounding spaces are ignored; the normalized, lowercase formId is used from then on). Submissions from any referer other than the production site get the `stage/` prefix. Anything else gets a `400` (`x-error: unknown form`) and is not saved.
+
+- `locale`: `us`, `ca`, `mx` or `vr`
+- `language`: `xx_xx`, e.g. `en_us`, `fr_ca`, `es_mx`
+- `form`:
+
+| Form | Handling |
+|---|---|
+| `contact-us`, `contact-foundation`, `media-contact`, `sales-advice` | saved to a sheet, emailed when configured; requires `firstName`, `lastName`, `email` |
+| `consult-expert`, `wellness-program` | same, with the email in `emailAddress` |
+| `newsletter` | sent to the newsletter API |
+| `product-registration` | sent to EBS (and the newsletter API on marketing opt-in) |
+| `order-status` | looked up in EBS |
+
+**Adding a form:** add one entry to `FORMS` in `src/forms.js` (a sheet-and-email form uses `type: 'contact'`), and create its folder `/incoming/{locale}/{language}/{form}` (plus `email-template.html` for notifications). A known form without a folder is saved under `/incoming/deadletter/`.
+
+#### Checks
+
+The checks reject what can't come from a storefront form and stay lenient about everything else: losing a real submission is worse than saving a bad one.
+
+| Applies to | Check | On failure |
+|---|---|---|
+| all forms | known `formId` (above) | `400 unknown form` |
+| all forms | body at most 16,000 characters, no `<` | `400 payload too large` / `payload contains invalid characters` |
+| all forms | values are strings, numbers, booleans or `null` (except `pageUrl`, below) | `400 payload contains nested data` |
+| all forms | at most 60 fields; names match `[A-Za-z0-9_.-]{1,64}` | `400 too many fields` / `invalid field name` |
+| all forms | `pageUrl`, if present, is an `http(s)` URL of at most 2,048 characters on `vitamix.com` (or a subdomain), `*.aem.page`, `*.aem.live`, `*.aem.network` or `localhost` | cleared to `""`, submission accepted |
+| contact-type forms | `firstName` and `lastName` are non-blank strings | `400 missing or invalid firstName` / `lastName` |
+| contact-type forms | `email` or `emailAddress` looks like `something@domain.tld` (at most 254 characters) | `400 missing or invalid email` / `emailAddress` |
+
+Nothing else is required, even fields the storefront marks as required, and unknown fields within the limits are kept. `newsletter`, `product-registration` and `order-status` keep their own checks. When one of the checks above rejects a submission, the body is `{ "error": "...", "details": [{ "message": "..." }] }`, which the storefront shows next to the named field. That response and its log line name the field, never the submitted value.
+
+This doesn't cover the rest of the action:
+
+- Submissions that pass these checks on stage are logged in full (`[stage-submission]`), including the submitted values. Production submissions aren't.
+- Errors from the `newsletter`, `product-registration` and `order-status` handlers have their own shapes. Some have only the `x-error` header and no body.
+
 ### `forms/processor`
 
 Event-driven action triggered by `form.submitted` event (concurrency=1). Reads the destination sheet, appends the submission, and writes it back. Sends email notifications where configured.
@@ -299,8 +338,10 @@ Bundling note: ssh2 optionally loads native add-ons that webpack can't bundle;
 POST /forms/submit
 Content-Type: application/json
 
-{ "formId": "product-registration", "data": { ... } }
+{ "formId": "us/en_us/contact-us", "firstName": "...", "lastName": "...", "email": "...", ... }
 ```
+
+The fields can also be nested: `{ "formId": "us/en_us/contact-us", "data": { ... } }`. See [Forms](#forms) and [Checks](#checks).
 
 ### EBS Sync Status
 
